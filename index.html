@@ -143,11 +143,8 @@
         <div class="ios-cell clickable" data-open-tool="expense"><span>本月消费</span><span class="ios-cell-value" id="home-month-spend">¥0.00</span></div>
       </div>
 
-      <div class="section-title">学习概览</div>
-      <div class="ios-card">
-        <div class="ios-cell"><span>累计已掌握单词</span><span class="ios-cell-value" id="home-vocab-progress">0 词</span></div>
-        <div class="ios-cell"><span>错题本待复习</span><span class="ios-cell-value" id="home-mistake-count" style="color: var(--red);">0 词</span></div>
-      </div>
+      <div class="section-title">今日任务</div>
+      <div class="ios-card" id="home-tasks"></div>
 
       <div class="quick-grid" id="home-quick-actions"></div>
     </section>
@@ -185,7 +182,8 @@
       <div class="ios-card" id="settings-reset-list"></div>
       <div class="section-title">关于应用</div>
       <div class="ios-card">
-        <div class="ios-cell"><span>架构版本</span><span class="ios-cell-value">2.1.1 (模块化)</span></div>
+        <div class="ios-cell"><span>架构版本</span><span class="ios-cell-value">2.2.0</span></div>
+        <div class="ios-cell"><span>运行方式</span><span class="ios-cell-value" id="pwa-status"></span></div>
         <div class="ios-cell"><span>返回手势</span><span class="ios-cell-value">左侧边缘右划</span></div>
       </div>
     </div>
@@ -230,7 +228,7 @@
     }
 
     const TOOL_THEMES = {
-      vocab: makeTileBg('#5E8BFF', '#7C4DFF', '📖'),
+      tasks: makeTileBg('#5E8BFF', '#7C4DFF', '☑️'),
       expense: makeTileBg('#34C759', '#00A896', '💰'),
       food: makeTileBg('#FF9500', '#FF3B5C', '🍜')
     };
@@ -358,7 +356,7 @@
     app.bindSwipe(settingsView, closeSettings);
 
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-    document.getElementById('pwa-status').textContent = isStandalone ? '已开启 (原生全屏)' : '浏览器内运行';
+    document.getElementById('pwa-status').textContent = isStandalone ? '主屏幕应用' : '浏览器内运行';
 
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

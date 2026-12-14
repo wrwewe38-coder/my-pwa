@@ -33,15 +33,23 @@ const CSS = `
 .record-item { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; background: var(--bg-card); border-radius: 12px; margin-bottom: 8px; }
 .record-item.clickable { cursor: pointer; }
 .record-item.clickable:active { opacity: 0.72; }
-.record-left { display: flex; flex-direction: column; gap: 3px; }
+.record-left { min-width:0; overflow-wrap:anywhere; display: flex; flex-direction: column; gap: 3px; }
 .record-title { font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .record-cat-tag { font-size: 11px; padding: 2px 6px; border-radius: 6px; background: var(--bg-subtle); color: var(--text-secondary); font-weight: 600; }
 .over-tag { font-size: 11px; padding: 2px 6px; border-radius: 6px; background: var(--red-bg); color: var(--red); font-weight: 600; }
 .record-time { font-size: 12px; color: var(--text-secondary); }
-.record-right { display: flex; align-items: center; gap: 8px; }
+.record-right { flex:none; margin-left:6px; display: flex; align-items: center; gap: 8px; }
 .record-amount { font-size: 16px; font-weight: 700; color: var(--text-primary); }
 .record-amount.over { color: var(--red); }
-.record-del { border: none; background: none; color: var(--text-secondary); font-size: 18px; padding: 2px 6px; cursor: pointer; }
+#expense-view .note-input { font-size:16px; min-width:0; max-width:100%; min-height:44px; }
+#expense-view .note-input:disabled { display:none; }
+#exp-mode { margin-bottom:16px; }
+#exp-mode button { font-size:15px; padding:9px 4px; }
+.exp-hint { color:var(--text-secondary); font-size:13px; margin-bottom:10px; }
+.exp-label { font-size:14px; display:block; font-weight:600; margin-bottom:7px; }
+.exp-list-header { display:flex; justify-content:space-between; align-items:center; margin:0 2px 10px; }
+.exp-list-header button { padding:8px 12px; }
+#expense-query-view .record-item { background:var(--bg-primary); }
 .drill-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; padding: 4px 2px; }
 .drill-back-btn { background: var(--bg-subtle); color: var(--accent); border: none; border-radius: 14px; padding: 5px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
 .drill-title { font-size: 13px; font-weight: 600; color: var(--text-secondary); }
@@ -50,6 +58,7 @@ const CSS = `
 .query-stat-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
 `;
 
+const RECORDS_KEY = 'expense_records_v1';
 const DAILY_LIMIT = 40;
 const MONTHLY_LIMIT = 1200;
 const CAT_COLORS = { '餐饮': '#FF9500', '零食饮品': '#FF2D55', '交通出行': '#007AFF', '日用购物': '#AF52DE', '娱乐休闲': '#5856D6', '学习办公': '#34C759', '医疗健康': '#FF3B30', '其他支出': '#8E8E93' };
@@ -57,7 +66,7 @@ const RANGE_LABELS = { day: '今日', month: '本月', year: '本年', all: '全
 
 let appRef, viewEl, queryViewEl;
 const state = {
-  records: JSON.parse(localStorage.getItem('expense_records_v1') || '[]'),
+  records: [],
   selectedCat: '餐饮',
   filterRange: 'day',
   drillMonth: null,
@@ -68,7 +77,7 @@ function getLocalDateParts(ts) {
   const d = new Date(ts);
   const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), day = String(d.getDate()).padStart(2, '0');
   const hh = String(d.getHours()).padStart(2, '0'), mm = String(d.getMinutes()).padStart(2, '0');
-  return { yearStr: `${y}`, monthStr: `${y}-${m}`, dayStr: `${y}-${m}-${day}`, displayTime: `${m}-${day} ${hh}:${mm}`, hm: `${hh}:${mm}` };
+  return { yearStr: `${y}`, monthStr: `${y}-${m}`, dayStr: `${y}-${m}-${day}`, displayTime: `${y}-${m}-${day} ${hh}:${mm}`, hm: `${hh}:${mm}` };
 }
 
 function calcTotals() {
@@ -97,7 +106,7 @@ function renderCategoryStats(filtered) {
       ${sorted.map(i => `
         <div class="cat-stat-row">
           <div class="cat-stat-top">
-            <div class="cat-stat-name"><span class="cat-dot" style="background:${i.color};"></span><span>${i.cat}</span></div>
+            <div class="cat-stat-name"><span class="cat-dot" style="background:${i.color};"></span><span>${escapeText(i.cat)}</span></div>
             <div class="cat-stat-nums"><span class="cat-stat-pct">${i.pct.toFixed(1)}%</span><span class="cat-stat-amt">¥${i.sum.toFixed(2)}</span></div>
           </div>
           <div class="cat-mini-track"><div class="cat-mini-fill" style="width:${i.pct.toFixed(1)}%;background:${i.color};"></div></div>
@@ -114,24 +123,13 @@ function renderItemizedList(records, showDate = true) {
     return `
       <div class="record-item">
         <div class="record-left">
-          <div class="record-title"><span class="cat-dot" style="background:${color};"></span><span class="record-cat-tag">${r.category}</span><span>${r.note || r.category}</span></div>
-          <div class="record-time">${showDate ? p.displayTime : p.hm}</div>
+          <div class="record-title"><span class="cat-dot" style="background:${color};"></span><span class="record-cat-tag">${escapeText(r.category)}</span><span>${escapeText(r.note || r.category)}</span></div>
+          <div class="record-time">${showDate ? p.displayTime : p.hm}${r.backfill ? ' · 补记' : ''}</div>
         </div>
-        <div class="record-right"><span class="record-amount">-¥${r.amount.toFixed(2)}</span><button class="record-del" data-id="${r.id}">×</button></div>
+        <div class="record-right"><span class="record-amount">-¥${r.amount.toFixed(2)}</span></div>
       </div>
     `;
   }).join('');
-}
-
-function bindDeleteButtons(container) {
-  container.querySelectorAll('.record-del').forEach(btn => {
-    btn.onclick = () => {
-      if (confirm('删除这笔消费记录？')) {
-        state.records = state.records.filter(r => String(r.id) !== btn.dataset.id);
-        save();
-      }
-    };
-  });
 }
 
 function renderDailyGroups(records, listEl, backLabel = null, onBack = null, titleText = '') {
@@ -264,7 +262,6 @@ function renderDashboard() {
       listEl.innerHTML = `<div class="empty-state">当前时间范围内还没有消费记录</div>`;
     } else {
       listEl.innerHTML = renderItemizedList(filtered, true);
-      bindDeleteButtons(listEl);
     }
     return;
   }
@@ -282,7 +279,6 @@ function renderDashboard() {
         ${dayRecords.length ? renderItemizedList(dayRecords, false) : '<div class="empty-state">当天已无消费记录</div>'}
       `;
       listEl.querySelector('#btn-drill-back').onclick = () => { state.drillDay = null; renderDashboard(); };
-      bindDeleteButtons(listEl);
     } else {
       renderDailyGroups(filtered, listEl);
     }
@@ -302,7 +298,6 @@ function renderDashboard() {
         ${dayRecords.length ? renderItemizedList(dayRecords, false) : '<div class="empty-state">当天已无消费记录</div>'}
       `;
       listEl.querySelector('#btn-drill-back').onclick = () => { state.drillDay = null; renderDashboard(); };
-      bindDeleteButtons(listEl);
     } else if (state.drillMonth) {
       const monthRecords = filtered.filter(r => getLocalDateParts(r.ts).monthStr === state.drillMonth);
       const sum = monthRecords.reduce((s, r) => s + r.amount, 0);
@@ -316,7 +311,7 @@ function renderDashboard() {
 /* ================= 查询页面逻辑 ================= */
 function renderQueryDateResult(dateStr) {
   const box = queryViewEl.querySelector('#query-date-result');
-  if (!dateStr) { box.innerHTML = ''; return; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) { box.innerHTML = ''; return; }
   const recs = state.records.filter(r => getLocalDateParts(r.ts).dayStr === dateStr);
   const sum = recs.reduce((s, r) => s + r.amount, 0);
   const over = sum > DAILY_LIMIT;
@@ -333,19 +328,7 @@ function renderQueryDateResult(dateStr) {
         ¥${sum.toFixed(2)} ${over ? `(超额 ¥${(sum - DAILY_LIMIT).toFixed(2)})` : '(未超额)'}
       </span>
     </div>
-    ${recs.map(r => {
-      const p = getLocalDateParts(r.ts);
-      const color = CAT_COLORS[r.category] || '#8E8E93';
-      return `
-        <div class="record-item" style="background:var(--bg-primary);margin-bottom:6px;">
-          <div class="record-left">
-            <div class="record-title"><span class="cat-dot" style="background:${color};"></span><span class="record-cat-tag">${r.category}</span><span>${r.note || r.category}</span></div>
-            <div class="record-time">${p.hm}</div>
-          </div>
-          <div class="record-right"><span class="record-amount">-¥${r.amount.toFixed(2)}</span></div>
-        </div>
-      `;
-    }).join('')}
+    ${renderItemizedList(recs, false)}
   `;
 }
 
@@ -415,9 +398,144 @@ function renderQueryPage() {
   }
 }
 
-function save() {
-  localStorage.setItem('expense_records_v1', JSON.stringify(state.records));
+function escapeText(value) {
+  return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
+function readRecords() {
+  return JSON.parse(localStorage.getItem(RECORDS_KEY) || '[]').sort((a, b) => b.ts - a.ts);
+}
+
+let midnightTimer, validateEntry;
+function refreshLedger() {
+  clearTimeout(midnightTimer);
+  const now = new Date();
+  const midnight = new Date(now).setHours(24, 0, 0, 0);
+  midnightTimer = setTimeout(refreshLedger, midnight - now.getTime());
+  state.records = readRecords();
+  updateMaxTime();
+  validateEntry();
   renderDashboard();
+  if (queryViewEl.classList.contains('open')) renderQueryPage();
+}
+
+function updateMaxTime() {
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  viewEl.querySelector('#exp-time').max = getLocalDateParts(yesterday).dayStr + 'T23:59';
+}
+
+function csvField(value) {
+  const text = String(value || '');
+  // 让表格软件将用户输入的公式前缀当作普通文本。
+  const safe = /^[\s\u0000-\u001f]*[=+\-@]/.test(text) ? "'" + text : text;
+  return '"' + safe.replaceAll('"', '""') + '"';
+}
+
+async function exportLedger() {
+  const records = readRecords();
+  if (!records.length) { appRef.toast('暂无可导出的账单'); return; }
+  const rows = records.map(r => {
+    const date = getLocalDateParts(r.ts);
+    return [`${date.dayStr} ${date.hm}`, r.amount.toFixed(2), csvField(r.category),
+      csvField(r.note), r.backfill ? '补记' : '日常'].join(',');
+  });
+  rows.unshift('消费时间,金额（元）,分类,消费用途,记账方式');
+  const filename = `账本-${getLocalDateParts(Date.now()).dayStr}.csv`;
+  const file = new File(['\uFEFF' + rows.join('\r\n')], filename, { type: 'text/csv;charset=utf-8' });
+  if (navigator.share && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: '导出账本' });
+      return;
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+    }
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+
+function bindEntryForm() {
+  const amountInput = viewEl.querySelector('#exp-amount');
+  const noteInput = viewEl.querySelector('#exp-note');
+  const timeInput = viewEl.querySelector('#exp-time');
+  const submit = viewEl.querySelector('#btn-add-expense');
+  const modes = viewEl.querySelectorAll('#exp-mode button');
+  let backfill = false;
+  let saving = false;
+
+  function validate() {
+    const amount = Number(amountInput.value);
+    const cents = Math.round(amount * 100);
+    const validAmount = amount > 0 && Number.isSafeInteger(cents) && cents > 0 &&
+      Math.abs(amount * 100 - cents) < 0.000001 && !amountInput.validity.badInput;
+    const note = noteInput.value.trim();
+    const now = new Date();
+    const localTime = timeInput.value.replace(' ', 'T');
+    const ts = backfill ? new Date(localTime).getTime() : now.getTime();
+    const validTime = !backfill || (timeInput.validity.valid && ts < now.setHours(0, 0, 0, 0)
+      && getLocalDateParts(ts).displayTime.replace(' ', 'T') === localTime);
+    submit.disabled = saving || !validAmount || !note || !validTime;
+    if (!submit.disabled) return { id: Date.now(), ts, amount: cents / 100, category: state.selectedCat, note, backfill };
+  }
+
+  for (const input of [amountInput, noteInput, timeInput]) {
+    input.addEventListener('input', validate);
+    input.addEventListener('change', validate);
+  }
+  for (const mode of modes) mode.onclick = () => {
+    backfill = mode.dataset.mode === 'past';
+    for (const button of modes) {
+      button.classList.toggle('active', button === mode);
+      button.setAttribute('aria-pressed', String(button === mode));
+    }
+    timeInput.disabled = !backfill;
+    timeInput.required = backfill;
+    viewEl.querySelector('#exp-time-wrap').hidden = !backfill;
+    submit.textContent = backfill ? '确认补记' : '记一笔';
+    updateMaxTime();
+    validate();
+  };
+  submit.onclick = async () => {
+    updateMaxTime();
+    const record = validate();
+    if (!record) return;
+    saving = true;
+    submit.disabled = true;
+    const append = () => {
+      const records = readRecords();
+      records.push(record);
+      localStorage.setItem(RECORDS_KEY, JSON.stringify(records));
+    };
+    try {
+      if (navigator.locks) await navigator.locks.request(RECORDS_KEY, append);
+      else append();
+    } catch {
+      appRef.toast('保存失败，请检查存储空间', '', true);
+      return;
+    } finally {
+      saving = false;
+      validate();
+    }
+    amountInput.value = noteInput.value = timeInput.value = '';
+    validate();
+    state.records = readRecords();
+    viewEl.querySelector(record.backfill ? '[data-range="all"]' : '[data-range="day"]').click();
+    const amount = `-¥${record.amount.toFixed(2)}`;
+    if (record.backfill) {
+      appRef.toast(`已补记 ${getLocalDateParts(record.ts).dayStr}`, amount);
+    } else {
+      const { daySum, monthSum } = calcTotals();
+      const over = daySum > DAILY_LIMIT || monthSum > MONTHLY_LIMIT;
+      appRef.toast(`${over ? '超支预警' : record.note} · 今日 ¥${daySum.toFixed(2)}`, amount, over);
+    }
+  };
+  return validate;
 }
 
 function close() {
@@ -441,7 +559,6 @@ export default {
   name: '日常记账本（每日 / 每月预警）',
   shortName: '记一笔',
   btnClass: 'green',
-  resetLabel: '清空所有记账消费记录',
   init(app) {
     appRef = app;
     app.mountStyle('expense', CSS);
@@ -456,7 +573,11 @@ export default {
           <div id="expense-alerts"></div>
           <div class="stats-grid" id="expense-stats"></div>
           <div class="expense-form-card">
-            <div class="amount-input-wrap"><span class="currency-symbol">¥</span><input type="number" inputmode="decimal" step="0.01" id="exp-amount" class="amount-input" placeholder="0.00" /></div>
+            <div class="segmented" id="exp-mode">
+              <button class="seg-btn active" aria-pressed="true" data-mode="now">日常记账</button>
+              <button class="seg-btn" aria-pressed="false" data-mode="past">补记消费</button>
+            </div>
+            <div class="amount-input-wrap"><span class="currency-symbol">¥</span><input type="number" inputmode="decimal" step="0.01" min="0.01" required aria-label="消费金额（元）" id="exp-amount" class="amount-input" placeholder="0.00" /></div>
             <div class="cat-grid" id="exp-categories">
               <button class="cat-chip active" data-cat="餐饮">🍜 餐饮</button>
               <button class="cat-chip" data-cat="零食饮品">🧋 饮品</button>
@@ -467,8 +588,18 @@ export default {
               <button class="cat-chip" data-cat="医疗健康">💊 医疗</button>
               <button class="cat-chip" data-cat="其他支出">📦 其他</button>
             </div>
-            <input type="text" id="exp-note" class="note-input" placeholder="买了什么？（例如：午饭、拿铁、打车）" />
-            <button class="ios-btn" id="btn-add-expense">记一笔</button>
+            <label class="exp-label" for="exp-note">消费用途（必填）</label>
+            <input type="text" id="exp-note" class="note-input" required placeholder="花在哪里？如食堂午饭、地铁票" />
+            <div id="exp-time-wrap" hidden>
+              <label class="exp-label" for="exp-time">消费时间（仅限今天 00:00 之前）</label>
+              <input type="datetime-local" id="exp-time" class="note-input" placeholder="年-月-日 时:分" disabled />
+            </div>
+            <p class="exp-hint">保存后无法修改或删除，请核对后提交。</p>
+            <button class="ios-btn" id="btn-add-expense" disabled>记一笔</button>
+          </div>
+          <div class="exp-list-header">
+            <strong>消费明细</strong>
+            <button class="accent-pill" id="exp-export">导出全部账单</button>
           </div>
           <div class="segmented" id="exp-filter">
             <button class="seg-btn active" data-range="day">今日</button>
@@ -509,7 +640,8 @@ export default {
     app.bindSwipe(viewEl, close);
 
     queryViewEl.querySelector('#close-exp-query').onclick = closeQuery;
-    queryViewEl.querySelector('#exp-query-date').onchange = (e) => renderQueryDateResult(e.target.value);
+    const queryDate = queryViewEl.querySelector('#exp-query-date');
+    queryDate.oninput = queryDate.onchange = () => renderQueryDateResult(queryDate.value);
     app.bindSwipe(queryViewEl, closeQuery);
 
     viewEl.querySelector('#exp-categories').onclick = (e) => {
@@ -520,21 +652,11 @@ export default {
       state.selectedCat = btn.dataset.cat;
     };
 
-    viewEl.querySelector('#btn-add-expense').onclick = () => {
-      const amtEl = viewEl.querySelector('#exp-amount');
-      const noteEl = viewEl.querySelector('#exp-note');
-      const val = parseFloat(amtEl.value);
-      if (isNaN(val) || val <= 0) { alert('请输入有效的消费金额'); return; }
-      const amount = Math.round(val * 100) / 100;
-      const note = noteEl.value.trim();
-      state.records.unshift({ id: Date.now(), ts: Date.now(), amount, category: state.selectedCat, note });
-      amtEl.value = ''; noteEl.value = '';
-      save();
-
-      const { daySum, monthSum } = calcTotals();
-      const isOver = daySum > DAILY_LIMIT || monthSum > MONTHLY_LIMIT;
-      app.toast(isOver ? `超支预警 · 今日 ¥${daySum.toFixed(1)}` : `${note || state.selectedCat} · 今日 ¥${daySum.toFixed(1)}`, `-¥${amount.toFixed(2)}`, isOver);
-    };
+    validateEntry = bindEntryForm();
+    viewEl.querySelector('#exp-export').onclick = exportLedger;
+    window.addEventListener('storage', event => { if (event.key === RECORDS_KEY) refreshLedger(); });
+    window.addEventListener('pageshow', refreshLedger);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshLedger(); });
 
     viewEl.querySelector('#exp-filter').onclick = (e) => {
       const btn = e.target.closest('.seg-btn');
@@ -547,19 +669,11 @@ export default {
       renderDashboard();
     };
 
-    renderDashboard();
+    refreshLedger();
   },
   open() {
     viewEl.classList.add('open');
     viewEl.setAttribute('aria-hidden', 'false');
-    renderDashboard();
-  },
-  reset() {
-    if (confirm('确定要清空所有记账消费记录吗？')) {
-      state.records = [];
-      state.drillMonth = null;
-      state.drillDay = null;
-      save(); alert('已清空记账数据');
-    }
+    refreshLedger();
   }
 };

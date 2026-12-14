@@ -1,29 +1,35 @@
-const CACHE_NAME = 'ios-pwa-v7';
-const ASSETS = ['./', './index.html', './manifest.json'];
+const CACHE_NAME = 'ios-pwa-v8';
+const ASSETS = [
+  './', './index.html', './manifest.json', './tools/list.js',
+  './tools/tasks/index.js', './tools/tasks/config.js', './tools/tasks/rules.js',
+  './tools/expense/index.js', './tools/food/index.js'
+];
+const urls = new Set(ASSETS.map(path => new URL(path, self.location.href).href));
 
-self.addEventListener('install', (e) => {
-  self.skipWaiting();
-  e.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)));
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    await cache.addAll(ASSETS.map(path => new Request(new URL(path, self.location.href), { cache: 'reload' })));
+    await self.skipWaiting();
+  })());
 });
 
-self.addEventListener('activate', (e) => {
-  e.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    )
-  );
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const names = await caches.keys();
+    await Promise.all(names.filter(k => /^ios-pwa-v\d+$/.test(k) && k !== CACHE_NAME).map(k => caches.delete(k)));
+    await self.clients.claim();
+  })());
 });
 
-self.addEventListener('fetch', (e) => {
-  e.respondWith(
-    fetch(e.request)
-      .then((res) => {
-        if ((e.request.url.includes('/data/') || e.request.url.includes('/tools/')) && res.ok) {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(e.request, clone));
-        }
-        return res;
-      })
-      .catch(() => caches.match(e.request))
-  );
+self.addEventListener('fetch', event => {
+  if (event.request.method !== 'GET' || !urls.has(event.request.url)) return;
+  const response = fetch(event.request, { cache: 'no-cache' });
+  event.waitUntil(response.then(async res => {
+    if (!res.ok) return;
+    const copy = res.clone();
+    const cache = await caches.open(CACHE_NAME);
+    await cache.put(event.request, copy);
+  }).catch(() => {}));
+  event.respondWith(response.catch(() => caches.match(event.request)));
 });
