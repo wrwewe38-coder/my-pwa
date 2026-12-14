@@ -1,7 +1,8 @@
-const CACHE_NAME = 'ios-pwa-v8';
+const CACHE_NAME = 'ios-pwa-v9';
 const ASSETS = [
   './', './index.html', './manifest.json', './tools/list.js',
   './tools/tasks/index.js', './tools/tasks/config.js', './tools/tasks/rules.js',
+  './tools/tasks/recognize.js', './tools/tasks/labels.js',
   './tools/expense/index.js', './tools/food/index.js'
 ];
 const urls = new Set(ASSETS.map(path => new URL(path, self.location.href).href));
