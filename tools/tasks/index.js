@@ -1,5 +1,7 @@
 import { TASKS } from './config.js';
-import { clock, dayKey, statusOf, updateDay } from './rules.js';
+import { clock, dayKey, statusOf, updateDay, proofAccepted } from './rules.js';
+
+import { recognizeFile, CardError } from './recognize.js';
 
 const CSS = `
 .task-heading, .task-line { display:flex; align-items:center; justify-content:space-between; gap:10px; }
@@ -22,12 +24,71 @@ const CSS = `
 .task-history time { display:block; margin-top:4px; font-size:11px; color:var(--text-secondary); }
 #task-more { width:100%; justify-content:center; padding:12px; border-top:1px solid var(--separator); }
 #task-more[hidden] { display:none; }
+.proof-panel { margin-top:14px; border-top:1px solid var(--separator); padding-top:14px; }
+.proof-pick { display:flex; align-items:center; justify-content:center; gap:7px; background:rgba(0,122,255,.10);
+  color:var(--accent); border:none; border-radius:12px; width:100%; min-height:44px; font:inherit; font-weight:600; }
+.proof-pick svg { width:20px; height:20px; stroke:currentColor; fill:none; stroke-width:1.75; stroke-linejoin:round; }
+.proof-message { margin-top:9px; font-size:14px; line-height:1.5; overflow-wrap:anywhere; }
+.proof-pass { color:#168243; }
+:root[data-theme="dark"] .proof-pass { color:var(--green); }
+.proof-meta { margin-top:6px; font-size:12px; color:var(--text-secondary); line-height:1.5; }
+#tasks-view button:disabled { cursor:default; }
 `;
 
 const PREFIX = 'daily_tasks_v1:';
 const labels = { ready: '待完成', waiting: '未开始', done: '已完成', failed: '任务失败' };
 let view, firstDay, timer, lastRender;
 let historyLimit = 7;
+
+let proofState = null;
+const wordTask = TASKS.find(task => task.id === 'words');
+
+function proofPanel(task, day) {
+  const { proof, loading, error } = proofState || {};
+  const passed = proofAccepted(task, proof, day);
+  let message = `请添加今天的「不背单词」分享图，今日已学需达到 ${task.minimumWords} 词。`;
+  if (loading) message = '正在本机识别日期和单词数…';
+  else if (error) message = error;
+  else if (proof) {
+    const line = `${proof.date} · 今日已学 ${proof.count} 词`;
+    if (proof.date !== day) message = line + '。请使用今天的分享图。';
+    else if (!passed) message = line + `，还差 ${task.minimumWords - proof.count} 词。`;
+    else message = line + '，已达标。请点击完成。';
+  }
+  return `<div class="proof-panel">
+    <button type="button" class="proof-pick" ${loading ? 'disabled' : ''}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/>
+        <circle cx="9" cy="9" r="2"/><path d="M3 17l5-5 4 4 4-5 5 5"/></svg>
+      ${loading ? '识别中…' : proofState ? '重新选择分享图' : '添加不背单词分享图'}
+    </button>
+    <div class="proof-message ${passed ? 'proof-pass' : ''}" role="status">${message}</div>
+    <div class="proof-meta">仅核对已学总数。图片不上传、不保存。</div>
+  </div>`;
+}
+
+async function verifyImage(input) {
+  const file = input.files[0];
+  input.value = '';
+  if (!file) return;
+  const now = new Date();
+  const day = dayKey(now);
+  if (input.dataset.day !== day || statusOf(wordTask, null, clock(now)) !== 'ready') {
+    refresh();
+    return;
+  }
+  const request = { day, loading: true };
+  proofState = request;
+  refresh();
+  try {
+    const proof = await recognizeFile(file);
+    if (proofState === request) proofState = { day, proof };
+  } catch (error) {
+    // 不向页面插入浏览器或文件提供的错误内容。
+    const reason = error instanceof CardError ? error.message : '未能识别图片，请选择清晰的分享原图。';
+    if (proofState === request) proofState = { day, error: reason };
+  }
+  refresh();
+}
 
 function load(day) {
   return JSON.parse(localStorage.getItem(PREFIX + day) || '{}');
@@ -45,20 +106,22 @@ function renderTask(task, record, day, time) {
   const windowText = !step || finished ? '' : step.start === '00:00'
     ? `${step.end} 前完成` : `${step.start} – ${step.end}`;
   const extra = times.length && !finished;
+  const enabled = status === 'ready' && proofAccepted(task, proofState?.proof, day);
   const action = finished
     ? `<span class="task-status ${status}">${labels[status]}</span>`
-    : `<button class="ios-btn task-action ${status === 'ready' ? '' : 'secondary'}"
+    : `<button class="ios-btn task-action ${enabled ? '' : 'secondary'}"
         data-day="${day}" data-task="${task.id}" data-step="${times.length}"
-        ${status === 'ready' ? '' : 'disabled'}>${step.action}</button>`;
+        ${enabled ? '' : 'disabled'}>${step.action}</button>`;
   return `<article class="ios-card task-card">
     <div class="task-line">
       <div><h3>${task.name}</h3>
         ${status === 'failed' ? '' : `<div class="task-detail">${task.description}</div>`}
-        ${times.length && status !== 'failed' ? `<div class="task-time">${times.join(' · ')} 已打卡</div>` : ''}
+        ${times.length && status !== 'failed' ? `<div class="task-time">${times.join(' · ')} 已打卡${record.count ? ` · 已学 ${record.count} 词` : ''}</div>` : ''}
         ${!extra && windowText ? `<div class="task-time">${windowText}</div>` : ''}
       </div>
       ${extra ? '' : action}
     </div>
+    ${task.id === 'words' && !finished ? proofPanel(task, day) : ''}
     ${extra ? `<div class="task-line">
       <div><strong>${step.description}</strong><div class="task-time">${windowText}</div></div>
       ${action}
@@ -79,7 +142,7 @@ function renderHistory(now, todayRecords) {
       const status = statusOf(task, record, today ? clock(now) : '24:00');
       const times = record?.times || [];
       const label = times.length && !record.result && today ? '待再次打卡' : labels[status];
-      return `<td class="task-status ${status}">${label}${times.length ? `<time>${times.join(' · ')}</time>` : ''}</td>`;
+      return `<td class="task-status ${status}">${label}${times.length ? `<time>${times.join(' · ')}${record.count ? ` · ${record.count} 词` : ''}</time>` : ''}</td>`;
     });
     rows.push(`<tr><td>${today ? '今天' : date.replaceAll('-', '/')}</td>${cells.join('')}</tr>`);
     cursor.setDate(cursor.getDate() - 1);
@@ -104,7 +167,9 @@ function refresh(click) {
     }
     const records = load(day);
     // 在点击瞬间重新判断日期和当前步骤，防止后台恢复时旧按钮越过截止时间。
-    let next = updateDay(TASKS, records, time, click?.day === day ? click : null);
+    if (proofState?.day !== day) proofState = null;
+    const currentClick = click?.day === day ? { ...click, proof: proofState?.proof } : null;
+    let next = updateDay(TASKS, records, time, currentClick, day);
     if (JSON.stringify(next) !== JSON.stringify(records)) {
       try {
         localStorage.setItem(PREFIX + day, JSON.stringify(next));
@@ -114,6 +179,7 @@ function refresh(click) {
         error.hidden = false;
       }
     }
+    if (next.words?.result) proofState = null;
     const cards = TASKS.map(task => renderTask(task, next[task.id], day, time)).join('');
     const list = view.querySelector('#task-list');
     if (cards !== lastRender) {
@@ -148,6 +214,7 @@ export default {
         <div class="sub-content">
           <div class="task-heading"><h2></h2><span id="task-count"></span></div>
           <p id="task-error" hidden>无法读写任务记录，请检查设备存储空间后重试。</p>
+          <input id="proof-file" type="file" accept="image/jpeg,image/png,image/webp" hidden />
           <div id="task-list"></div>
           <div class="section-title" style="margin-top:24px">每日记录</div>
           <div class="ios-card">
@@ -165,7 +232,14 @@ export default {
     };
     view.querySelector('.header-left button').onclick = close;
     app.bindSwipe(view, close);
+    const fileInput = view.querySelector('#proof-file');
+    fileInput.onchange = () => verifyImage(fileInput);
     view.querySelector('#task-list').onclick = e => {
+      if (e.target.closest('.proof-pick')) {
+        fileInput.dataset.day = dayKey(new Date());
+        fileInput.click();
+        return;
+      }
       const button = e.target.closest('[data-task]');
       if (!button || button.disabled) return;
       const { task, step, day } = button.dataset;

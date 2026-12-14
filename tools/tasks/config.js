@@ -4,7 +4,9 @@ export const TASKS = [
   {
     id: 'words',
     name: '每日记单词',
-    description: '记住 50 个新单词',
+    // 分享卡只能验证“今日已学单词”，不能区分新学与复习。
+    minimumWords: 50,
+    get description() { return `记住 ${this.minimumWords} 个新单词`; },
     steps: [
       { start: '00:00', end: '21:00', action: '完成' }
     ]

@@ -17,20 +17,30 @@ export function statusOf(task, record, time) {
   return time < step.start ? 'waiting' : 'ready';
 }
 
-export function updateDay(tasks, records, time, click) {
+export function proofAccepted(task, proof, day) {
+  if (task.id !== 'words') return true;
+  return Boolean(day && proof && proof.date === day &&
+    Number.isSafeInteger(proof.count) && proof.count >= task.minimumWords);
+}
+
+export function updateDay(tasks, records, time, click, day) {
   const next = { ...records };
   for (const task of tasks) {
     const record = records[task.id];
     if (record?.result) continue;
     const times = [...(record?.times || [])];
     const status = statusOf(task, record, time);
-    if (status === 'ready' && click?.id === task.id && click.step === times.length) {
+    if (status === 'ready' && click?.id === task.id && click.step === times.length &&
+        proofAccepted(task, click.proof, day)) {
       times.push(time);
     } else if (status !== 'failed' && status !== 'done') {
       continue;
     }
     const result = statusOf(task, { times }, time);
     next[task.id] = { times, result: ['done', 'failed'].includes(result) ? result : null };
+    if (task.id === 'words' && result === 'done' && click?.id === 'words' && proofAccepted(task, click.proof, day)) {
+      next[task.id].count = click.proof.count;
+    }
   }
   return next;
 }
