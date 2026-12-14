@@ -1,10 +1,12 @@
-const CACHE_NAME = 'ios-pwa-v9';
+const CACHE_NAME = 'ios-pwa-v10';
 const ASSETS = [
   './', './index.html', './manifest.json', './tools/list.js',
   './tools/tasks/index.js', './tools/tasks/config.js', './tools/tasks/rules.js',
   './tools/tasks/recognize.js', './tools/tasks/labels.js',
   './tools/expense/index.js', './tools/food/index.js'
 ];
+const tagged = ASSETS.filter(path => path === './tools/list.js' || path.startsWith('./tools/tasks/'));
+ASSETS.push(...tagged.map(path => path + '?v=2.3.1'));
 const urls = new Set(ASSETS.map(path => new URL(path, self.location.href).href));
 
 self.addEventListener('install', event => {
@@ -25,12 +27,14 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET' || !urls.has(event.request.url)) return;
-  const response = fetch(event.request, { cache: 'no-cache' });
+  const response = fetch(event.request, { cache: 'no-cache' }).then(res => {
+    if (!res.ok) throw new Error('Failed to load app asset');
+    return res;
+  });
   event.waitUntil(response.then(async res => {
-    if (!res.ok) return;
     const copy = res.clone();
     const cache = await caches.open(CACHE_NAME);
     await cache.put(event.request, copy);
   }).catch(() => {}));
-  event.respondWith(response.catch(() => caches.match(event.request)));
+  event.respondWith(response.catch(async () => (await caches.open(CACHE_NAME)).match(event.request)));
 });

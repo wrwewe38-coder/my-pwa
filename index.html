@@ -182,7 +182,8 @@
       <div class="ios-card" id="settings-reset-list"></div>
       <div class="section-title">关于应用</div>
       <div class="ios-card">
-        <div class="ios-cell"><span>架构版本</span><span class="ios-cell-value">2.3.0</span></div>
+        <div class="ios-cell"><span>架构版本</span><span class="ios-cell-value">2.3.1</span></div>
+        <button id="check-update" class="nav-text-btn ios-cell" style="width:100%;padding:14px 16px;">检查更新并重新加载</button>
         <div class="ios-cell"><span>运行方式</span><span class="ios-cell-value" id="pwa-status"></span></div>
         <div class="ios-cell"><span>返回手势</span><span class="ios-cell-value">左侧边缘右划</span></div>
       </div>
@@ -191,8 +192,41 @@
 
   <div id="tool-views-root"></div>
 
+  <!-- 同一次发布的任务脚本使用独立 URL，避免从旧缓存混入无需图片的版本。 -->
+  <script type="importmap">
+    {
+      "imports": {
+        "./tools/list.js": "./tools/list.js?v=2.3.1",
+        "./tools/tasks/index.js": "./tools/tasks/index.js?v=2.3.1",
+        "./tools/tasks/config.js": "./tools/tasks/config.js?v=2.3.1",
+        "./tools/tasks/rules.js": "./tools/tasks/rules.js?v=2.3.1",
+        "./tools/tasks/recognize.js": "./tools/tasks/recognize.js?v=2.3.1",
+        "./tools/tasks/labels.js": "./tools/tasks/labels.js?v=2.3.1"
+      }
+    }
+  </script>
   <script type="module">
     import { TOOLS } from './tools/list.js';
+    import { dayKey, clock } from './tools/tasks/rules.js';
+
+    // 分享图验证上线后，旧版页面仍可能写入没有词数的打卡。
+    // 先保留原始时间，再只修正该日的单词项，其他任务和已验证结果保持原样。
+    function reconcileWordProof() {
+      const now = new Date();
+      const today = dayKey(now);
+      const rollout = '2026-12-14';
+      if (today < rollout) return;
+      for (const day of new Set([rollout, today])) {
+        const key = 'daily_tasks_v1:' + day;
+        const records = JSON.parse(localStorage.getItem(key) || '{}');
+        const words = records.words;
+        if (words?.result !== 'done' || Number.isSafeInteger(words.count)) continue;
+        records.unverifiedWords = words;
+        if (day === today && clock(now) < '21:00') delete records.words;
+        else records.words = { times: [], result: 'failed' };
+        localStorage.setItem(key, JSON.stringify(records));
+      }
+    }
 
     // 1. 主题控制
     const darkMQ = window.matchMedia('(prefers-color-scheme: dark)');
@@ -302,6 +336,9 @@
     const quickContainer = document.getElementById('home-quick-actions');
     const resetContainer = document.getElementById('settings-reset-list');
 
+    let proofReady = true;
+    try { reconcileWordProof(); } catch { proofReady = false; }
+
     TOOLS.forEach((tool, idx) => {
       toolMap[tool.id] = tool;
 
@@ -328,6 +365,12 @@
       }
 
       tool.init(app);
+      if (tool.id === 'tasks' && (!proofReady || !document.getElementById('proof-file'))) {
+        // 旧代码加载不完整时不允许从任何入口直接打卡。
+        document.getElementById('tasks-view')?.remove();
+        document.getElementById('home-tasks').textContent = '任务模块未就绪，请在设置中检查更新。';
+        tool.open = () => app.toast('请在设置中检查更新');
+      }
     });
 
     // 5. 首页点击概览 & 底部 Tab 切换
@@ -359,8 +402,24 @@
     document.getElementById('pwa-status').textContent = isStandalone ? '主屏幕应用' : '浏览器内运行';
 
     if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
+      });
     }
+    document.getElementById('check-update').onclick = async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        const worker = await navigator.serviceWorker?.getRegistration();
+        if (worker) await worker.update();
+        const response = await fetch('./index.html?check=' + Date.now(), { cache: 'no-store' });
+        if (!response.ok) throw new Error();
+        location.reload();
+      } catch {
+        app.toast('更新失败，请检查网络');
+        button.disabled = false;
+      }
+    };
   </script>
 </body>
 </html>
